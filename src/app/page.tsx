@@ -1,9 +1,16 @@
-import Navbar from "@/components/shared/navbar/Navbar";
-import Image from "next/image";
+import AboutSection from "@/components/home/AboutSection";
+import HeroSection from "@/components/home/HeroSection";
+import HomeMotion from "@/components/home/HomeMotion";
+import Footer from "@/components/shared/footer/Footer";
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-    </div>
+    <HomeMotion>
+      <main className="flex-1">
+        <HeroSection />
+        <AboutSection />
+      </main>
+      <Footer />
+    </HomeMotion>
   );
 }
