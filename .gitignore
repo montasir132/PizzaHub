@@ -33,6 +33,13 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# AI Skills
+.opencode/skills/
+.claude/skills/
+.claude/agents/
+.copilot/skills/
+disine.pdf 
+
 # vercel
 .vercel
 
