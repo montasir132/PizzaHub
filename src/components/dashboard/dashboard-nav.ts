@@ -62,13 +62,3 @@ export const DASHBOARD_NAV: Record<UserRole, DashboardNavItem[]> = {
   ],
 };
 
-/** Quick actions shown on the role overviews. */
-export const ROLE_PRIMARY_ACTION: Partial<Record<UserRole, { label: string; href: string }>> = {
-  vendor: { label: "Add Pizza", href: "/dashboard/add-pizza" },
-};
-
-/** First non-overview route for a role — used by overview "view all" links. */
-export function firstListPath(role: UserRole): string | null {
-  const item = DASHBOARD_NAV[role].find((i) => i.href !== "/dashboard");
-  return item?.href ?? null;
-}
