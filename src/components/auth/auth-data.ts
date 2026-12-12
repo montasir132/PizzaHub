@@ -200,8 +200,8 @@ export function validateSignIn(values: SignInValues): SignInErrors {
 /* Post-login redirect helpers                                         */
 /* ------------------------------------------------------------------ */
 
-/** Set to true once src/app/dashboard/{customer,vendor,admin}/page.tsx exist. */
-const DASHBOARD_ROUTES_READY: boolean = false;
+/** True now that the shared role-conditional /dashboard routes ship. */
+const DASHBOARD_ROUTES_READY: boolean = true;
 
 /**
  * Only same-origin paths are honoured: the value must start with a single
@@ -229,8 +229,8 @@ export function normalizeRole(value: unknown): UserRole | null {
  * Where to go after a successful login:
  * 1. An explicitly requested internal destination (`?next=`) wins.
  * 2. Otherwise the role-based dashboard from nav-links.ts#dashboardPath —
- *    but those pages don't exist yet, so we land on the homepage for now
- *    (product decision). Switch to `dashboardPath(role) ?? "/"` when they ship.
+ *    all roles share /dashboard today, which renders the role-conditional
+ *    overview; unknown roles fall back to the homepage.
  */
 export function resolvePostLoginPath(requestedNext: string | null, role: UserRole | null): string {
   if (requestedNext) return requestedNext;
