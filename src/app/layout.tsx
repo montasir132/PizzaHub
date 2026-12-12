@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Navbar from "@/components/shared/navbar/Navbar";
+import PublicChrome from "@/components/shared/PublicChrome";
+import { CartProvider } from "@/components/shared/cart/cart-context";
 import "./globals.css";
 import Footer from "@/components/shared/footer/Footer";
 
@@ -26,9 +28,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <Navbar />
-        {children}
-        <Footer />
+        {/* Public chrome hides itself on /dashboard (which has its own sidebar + navbar). */}
+        <PublicChrome>
+          <Navbar />
+        </PublicChrome>
+        <CartProvider>{children}</CartProvider>
+        <PublicChrome>
+          <Footer />
+        </PublicChrome>
       </body>
     </html>
   );

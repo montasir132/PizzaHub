@@ -4,16 +4,19 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ShoppingCart } from "lucide-react";
 import { accountPaths } from "./nav-links";
+import { useCart } from "@/components/shared/cart/cart-context";
 
 interface CartButtonProps {
-  /** Placeholder until real cart state exists; renders a badge when > 0. */
+  /** Overrides the live count from the shared cart store (mainly for tests). */
   count?: number;
 }
 
-export default function CartButton({ count = 0 }: CartButtonProps) {
+export default function CartButton({ count }: CartButtonProps = {}) {
+  const cart = useCart();
+  const value = count ?? cart.count;
   const label =
-    count > 0
-      ? `Shopping cart, ${count} item${count === 1 ? "" : "s"}`
+    value > 0
+      ? `Shopping cart, ${value} item${value === 1 ? "" : "s"}`
       : "Shopping cart";
 
   return (
@@ -25,16 +28,16 @@ export default function CartButton({ count = 0 }: CartButtonProps) {
       >
         <ShoppingCart className="size-5" aria-hidden="true" />
         <AnimatePresence initial={false}>
-          {count > 0 && (
+          {value > 0 && (
             <motion.span
-              key={count}
+              key={value}
               initial={{ scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.5, opacity: 0 }}
               transition={{ type: "spring", stiffness: 500, damping: 25 }}
               className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-primary-foreground"
             >
-              {count > 99 ? "99+" : count}
+              {value > 99 ? "99+" : value}
             </motion.span>
           )}
         </AnimatePresence>

@@ -21,12 +21,17 @@ export const publicNavLinks: readonly NavItem[] = [
 export const accountPaths = {
   signIn: "/sign-in",
   signUp: "/sign-up",
-  profile: "/profile",
-  cart: "/cart",
+  profile: "/dashboard/profile",
+  cart: "/dashboard/cart",
 } as const;
 
+/**
+ * Every role shares the single `/dashboard` entry route — the dashboard
+ * reads the role from the Better Auth session and renders the matching
+ * navigation and overview.
+ */
 export function dashboardPath(role: UserRole | null): string | null {
-  return role ? `/dashboard/${role}` : null;
+  return role ? "/dashboard" : null;
 }
 
 export const accountItemClass =
