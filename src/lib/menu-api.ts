@@ -48,15 +48,15 @@ const GET_DETAILS = process.env.NEXT_PUBLIC_GET_PIZZA_DETAILS_API_URL ?? "";
 const CREATE_ORDER = process.env.NEXT_PUBLIC_CREATE_ORDER_API_URL ?? "";
 
 /** Env value may be a full URL or a path relative to NEXT_PUBLIC_API_BASE_URL. */
-const resolve = (p: string) => (/^https?:\/\//i.test(p) ? p : `${BASE.replace(/\/$/, "")}/${p.replace(/^\//, "")}`);
+export const resolve = (p: string) => (/^https?:\/\//i.test(p) ? p : `${BASE.replace(/\/$/, "")}/${p.replace(/^\//, "")}`);
 const withId = (tpl: string, id: string) =>
   /:id|\{id\}/.test(tpl) ? tpl.replace(/:id|\{id\}/g, encodeURIComponent(id)) : `${tpl.replace(/\/$/, "")}/${encodeURIComponent(id)}`;
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const obj = (v: unknown): Record<string, unknown> => (isObj(v) ? v : {});
-const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const obj = (v: unknown): Record<string, unknown> => (isObj(v) ? v : {});
+export const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 
-async function request(url: string, init?: RequestInit): Promise<unknown> {
+export async function request(url: string, init?: RequestInit): Promise<unknown> {
   let res: Response;
   try {
     // credentials: "include" sends the Better Auth session cookie.
@@ -68,7 +68,8 @@ async function request(url: string, init?: RequestInit): Promise<unknown> {
   }
   const json: unknown = await res.json().catch(() => null);
   if (!res.ok || obj(json).success === false) {
-    const m = obj(json).message ?? obj(json).error;
+    // `msg` is what the server's verifyAdmin middleware returns; `message`/`error` everywhere else.
+    const m = obj(json).message ?? obj(json).error ?? obj(json).msg;
     throw new ApiError(typeof m === "string" && m ? m : `Request failed (${res.status}).`, res.status);
   }
   return json;
