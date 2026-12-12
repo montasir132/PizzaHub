@@ -28,14 +28,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        {/* Public chrome hides itself on /dashboard (which has its own sidebar + navbar). */}
-        <PublicChrome>
-          <Navbar />
-        </PublicChrome>
-        <CartProvider>{children}</CartProvider>
-        <PublicChrome>
-          <Footer />
-        </PublicChrome>
+        {/* CartProvider wraps everything: the public Navbar (CartButton) and
+            the dashboard both read the shared cart store. */}
+        <CartProvider>
+          {/* Public chrome hides itself on /dashboard (which has its own sidebar + navbar). */}
+          <PublicChrome>
+            <Navbar />
+          </PublicChrome>
+          {children}
+          <PublicChrome>
+            <Footer />
+          </PublicChrome>
+        </CartProvider>
       </body>
     </html>
   );

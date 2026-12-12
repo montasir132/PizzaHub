@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { motion } from "motion/react";
-import { MapPin, PizzaIcon, Store } from "lucide-react";
+import { MapPin, PizzaIcon, ShoppingCart, Store } from "lucide-react";
+import { toast } from "@heroui/react";
 import { formatPrice, type Pizza } from "@/lib/menu-api";
+import { useCart } from "@/components/shared/cart/cart-context";
 
 export function PizzaImage({ src, alt, className = "" }: { src: string | null; alt: string; className?: string }) {
   const [state, setState] = useState<"loading" | "ready" | "failed">(src ? "loading" : "failed");
@@ -21,6 +23,16 @@ export function PizzaImage({ src, alt, className = "" }: { src: string | null; a
 }
 
 export function PizzaCard({ pizza, index, onOpen }: { pizza: Pizza; index: number; onOpen: (id: string) => void }) {
+  const { addItem } = useCart();
+
+  function addToCart(e: React.MouseEvent) {
+    // Keep the card-wide "Order Now" overlay (after:absolute after:inset-0)
+    // from swallowing this click — the button sits above it via z-10.
+    e.stopPropagation();
+    addItem({ id: pizza.id, name: pizza.name, price: pizza.price, image: pizza.image, vendorName: pizza.vendorName ?? null });
+    toast.success("Added to cart", { description: `${pizza.name} is in your cart.` });
+  }
+
   return (
     <motion.article
       initial={{ opacity: 0, y: 14 }}
@@ -47,11 +59,19 @@ export function PizzaCard({ pizza, index, onOpen }: { pizza: Pizza; index: numbe
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-3">
           <span className="text-xl font-extrabold text-primary-hover">{formatPrice(pizza.price)}</span>
-          {/* after:absolute after:inset-0 makes the whole card the click target with a single focusable control */}
-          <button type="button" onClick={() => onOpen(pizza.id)} aria-label={`Order ${pizza.name}`}
-            className="inline-flex h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold text-white transition-colors after:absolute after:inset-0 group-hover:bg-primary-hover focus-visible:outline-none">
-            Order Now
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Positioned + z-10 so it paints above the Order Now overlay below
+                (which spans the whole card because Order Now stays static) */}
+            <button type="button" onClick={addToCart} aria-label={`Add ${pizza.name} to cart`}
+              className="relative z-10 inline-flex size-10 items-center justify-center rounded-xl border border-border bg-card text-foreground transition-all hover:border-primary/40 hover:bg-pink-light hover:text-primary active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20">
+              <ShoppingCart className="size-4" aria-hidden="true" />
+            </button>
+            {/* after:absolute after:inset-0 makes the whole card the click target (button must stay static) */}
+            <button type="button" onClick={() => onOpen(pizza.id)} aria-label={`Order ${pizza.name}`}
+              className="inline-flex h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold text-white transition-colors after:absolute after:inset-0 group-hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 focus-visible:ring-offset-2">
+              Order Now
+            </button>
+          </div>
         </div>
       </div>
     </motion.article>
