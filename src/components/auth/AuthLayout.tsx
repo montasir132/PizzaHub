@@ -2,7 +2,6 @@
 
 import type { ReactNode } from "react";
 import { motion, MotionConfig } from "motion/react";
-import { Toast } from "@heroui/react";
 
 interface AuthLayoutProps {
   /** Brand panel content (left column on desktop, compact block on mobile). */
@@ -13,11 +12,8 @@ interface AuthLayoutProps {
 
 /**
  * Two-column auth shell: soft pink brand panel + centered form column.
- * Hosts the page-scoped HeroUI toast region and honours prefers-reduced-motion.
- *
- * Note: `Toast.Provider` renders only the toast region (a portal that is
- * client-only and empty until a toast is visible), so it must be mounted as a
- * leaf sibling — never wrapping the page content, or nothing would render.
+ * Honours prefers-reduced-motion. (The HeroUI toast region lives in the root
+ * layout — `toast.*` shares one global queue, so only one provider exists.)
  */
 export default function AuthLayout({ brand, form }: AuthLayoutProps) {
   return (
@@ -40,7 +36,6 @@ export default function AuthLayout({ brand, form }: AuthLayoutProps) {
           <div className="w-full max-w-106">{form}</div>
         </motion.main>
       </div>
-      <Toast.Provider />
     </MotionConfig>
   );
 }

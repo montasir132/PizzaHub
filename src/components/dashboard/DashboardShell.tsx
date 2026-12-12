@@ -9,7 +9,6 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MotionConfig } from "motion/react";
-import { Toast } from "@heroui/react";
 import { cn } from "cn";
 import type { DashboardUser } from "./dashboard-nav";
 import { DashboardUserProvider, SearchProvider, type SearchState } from "./dashboard-user";
@@ -122,8 +121,6 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
               <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
             </div>
           </div>
-          {/* Toast region must stay a leaf sibling (see AuthLayout note). */}
-          <Toast.Provider />
         </SearchProvider>
       </DashboardUserProvider>
     </MotionConfig>

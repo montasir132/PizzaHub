@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Toast } from "@heroui/react";
 import Navbar from "@/components/shared/navbar/Navbar";
 import PublicChrome from "@/components/shared/PublicChrome";
 import { CartProvider } from "@/components/shared/cart/cart-context";
@@ -39,6 +40,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <PublicChrome>
             <Footer />
           </PublicChrome>
+          {/* Single global HeroUI toast region: `toast.*` pushes to one shared
+              queue, so exactly one provider may be mounted anywhere in the app. */}
+          <Toast.Provider />
         </CartProvider>
       </body>
     </html>
