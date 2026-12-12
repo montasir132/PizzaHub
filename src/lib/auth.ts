@@ -2,8 +2,8 @@ import { betterAuth } from "better-auth";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 
-const client = new MongoClient("mongodb://localhost:27017/database");
-const db = client.db();
+const client = new MongoClient(process.env.MONGODB_URI as string);
+const db = client.db("PizzaHub");
 
 export const auth = betterAuth({
     database: mongodbAdapter(db, {
@@ -15,6 +15,11 @@ export const auth = betterAuth({
                 type: ["customer", "vendor ", "admin"],
                 required: true,
                 input: true,
+                // Social (Google) sign-ups don't send a role in the request, so
+                // Better Auth would reject them with "role is required". The
+                // default is applied on create only → new Google users become
+                // customers. Email sign-ups still send their chosen role.
+                defaultValue: "customer",
             },
         },
     },
