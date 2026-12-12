@@ -17,8 +17,8 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "PizzaHub - Order Your Favorite Pizza Online",
   description: "PizzaHub is your go-to online platform for ordering delicious pizzas from a wide variety of options. Customize your pizza, choose from our menu, and enjoy fast delivery right to your doorstep.",
+  icons: { icon: "/icon.svg" },
 };
-
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
