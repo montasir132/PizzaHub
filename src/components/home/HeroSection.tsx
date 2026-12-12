@@ -71,6 +71,7 @@ export default function HeroSection() {
 
           <motion.div variants={itemVariants} className="flex flex-wrap gap-4">
             <Button
+              nativeButton={false}
               className="group h-12 gap-2 rounded-full px-8 text-base font-semibold"
               render={<Link href="/menu" />}
             >
@@ -81,6 +82,7 @@ export default function HeroSection() {
               />
             </Button>
             <Button
+              nativeButton={false}
               variant="outline"
               className="h-12 gap-2 rounded-full border-primary/40 px-8 text-base font-semibold text-primary hover:border-primary hover:bg-pink-light hover:text-primary"
               render={<Link href="/menu" />}

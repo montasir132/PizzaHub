@@ -1,7 +1,6 @@
 import AboutSection from "@/components/home/AboutSection";
 import HeroSection from "@/components/home/HeroSection";
 import HomeMotion from "@/components/home/HomeMotion";
-import Footer from "@/components/shared/footer/Footer";
 
 export default function Home() {
   return (
@@ -10,7 +9,6 @@ export default function Home() {
         <HeroSection />
         <AboutSection />
       </main>
-      <Footer />
     </HomeMotion>
   );
 }

@@ -126,6 +126,7 @@ export default function AboutSection() {
 
             <motion.div variants={reveal}>
               <Button
+                nativeButton={false}
                 className="group h-12 gap-2 rounded-full px-8 text-base font-semibold"
                 render={<Link href="/menu" />}
               >
