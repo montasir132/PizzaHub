@@ -14,8 +14,8 @@ export interface NavItem {
 export const publicNavLinks: readonly NavItem[] = [
   { label: "Home", href: "/" },
   { label: "Browse Menu", href: "/menu" },
-  { label: "About Us", href: "#about" },
-  { label: "Contact", href: "#contact" },
+  { label: "About Us", href: "/#about" },
+  { label: "Contact", href: "/contact" },
 ];
 
 export const accountPaths = {

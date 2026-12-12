@@ -5,6 +5,7 @@ import FooterBrand from "./FooterBrand";
 import FooterContact from "./FooterContact";
 import FooterLinks from "./FooterLinks";
 import { quickLinks, supportLinks } from "./footer-data";
+import Link from "next/link";
 
 const columnVariants: Variants = {
   hidden: { opacity: 0, y: 18 },
@@ -49,7 +50,7 @@ export default function Footer() {
           className="mt-12 border-t border-border pt-6"
         >
           <p className="text-center text-sm text-muted-foreground">
-            © 2026 <span className="font-semibold text-primary">PizzaHub</span>. All rights
+            © 2027 <span className="font-semibold text-primary"><Link href="/">PizzaHub</Link></span>. All rights
             reserved.
           </p>
         </motion.div>

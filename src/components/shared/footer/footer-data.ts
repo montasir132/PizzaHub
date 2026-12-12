@@ -11,7 +11,7 @@ export interface SocialLink {
 export const quickLinks: readonly FooterLink[] = [
   { label: "Home", href: "/" },
   { label: "Browse Menu", href: "/menu" },
-  { label: "About Us", href: "/about" },
+  { label: "About Us", href: "/#about" },
   { label: "Contact", href: "/contact" },
 ];
 
