@@ -192,18 +192,19 @@ export async function fetchPizzas(query: MenuQuery, signal: AbortSignal): Promis
 /**
  * Homepage "Featured Pizzas": existing GET /featuredPizzaCollection, which the
  * backend already filters to approved + featured and sorts newest-first.
- * Requested with limit=8 (the section's max); fewer items are simply rendered.
+ * Requested with limit=30 (the backend clamps to 50) so the homepage carousel
+ * can cycle every featured pizza in groups of 4; fewer items are simply rendered.
  */
 export async function fetchFeaturedPizzas(signal?: AbortSignal): Promise<Pizza[]> {
   const base = resolve(FEATURED);
-  const url = `${base}${base.includes("?") ? "&" : "?"}limit=8`;
+  const url = `${base}${base.includes("?") ? "&" : "?"}limit=30`;
   const json = await request(url, { signal });
   const j = obj(json);
   const list = (Array.isArray(json) ? json : [j.data, j.items, j.results].find(Array.isArray) ?? []) as unknown[];
   return list
     .map(normalizePizza)
     .filter((x): x is Pizza => x !== null)
-    .slice(0, 8);
+    .slice(0, 30);
 }
 
 export async function fetchPizzaDetails(id: string, signal: AbortSignal): Promise<Pizza> {

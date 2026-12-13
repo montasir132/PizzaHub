@@ -3,26 +3,22 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, type Variants } from "motion/react";
-import { AlertTriangle, ArrowRight, MapPin, PizzaIcon, Sparkles, Store } from "lucide-react";
-import { fetchFeaturedPizzas, formatPrice, type Pizza } from "@/lib/menu-api";
-import { PizzaImage } from "@/components/menu/PizzaCard";
+import { AlertTriangle, PizzaIcon, Sparkles } from "lucide-react";
+import { fetchFeaturedPizzas, type Pizza } from "@/lib/menu-api";
+import FeaturedCarousel from "./FeaturedCarousel";
 
 const reveal: Variants = {
   hidden: { opacity: 0, y: 24 },
   show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.16, 1, 0.3, 1] } },
 };
 
-const cardReveal: Variants = {
-  hidden: { opacity: 0, y: 16 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] } },
-};
-
 type Status = "loading" | "success" | "error";
 
 /**
  * Homepage section directly below the hero. Data comes from the existing
- * GET /featuredPizzaCollection endpoint (approved + featured only, max 8) —
- * no new API. Cards link to the existing details view at /menu?pizza=<id>.
+ * GET /featuredPizzaCollection endpoint (approved + featured only) — no new
+ * API. Cards render as an infinite auto-slider (see FeaturedCarousel) and
+ * link to the existing details view at /menu?pizza=<id>.
  */
 export default function FeaturedPizzasSection() {
   const [items, setItems] = useState<Pizza[]>([]);
@@ -138,73 +134,8 @@ export default function FeaturedPizzasSection() {
           </div>
         )}
 
-        {status === "success" && items.length > 0 && (
-          <motion.ul
-            variants={{ hidden: {}, show: { transition: { staggerChildren: 0.08 } } }}
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, amount: 0.15 }}
-            className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-          >
-            {items.map((pizza) => (
-              <FeaturedCard key={pizza.id} pizza={pizza} />
-            ))}
-          </motion.ul>
-        )}
+        {status === "success" && items.length > 0 && <FeaturedCarousel items={items} />}
       </div>
     </section>
-  );
-}
-
-function FeaturedCard({ pizza }: { pizza: Pizza }) {
-  // The featured endpoint returns vendorId only (no public vendor-name API),
-  // so fall back to the short id chip used elsewhere in the dashboard.
-  const vendorLabel = pizza.vendorName || (pizza.vendorId ? `Vendor …${pizza.vendorId.slice(-6)}` : null);
-
-  return (
-    <motion.li variants={cardReveal} className="flex">
-      <article className="group relative flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-card transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-(--shadow)">
-        <div className="relative">
-          <PizzaImage src={pizza.image} alt={pizza.name} className="aspect-4/3 transition-transform duration-500 group-hover:scale-[1.03]" />
-          {pizza.category && (
-            <span className="absolute left-3 top-3 rounded-full bg-card/95 px-3 py-1 text-xs font-bold text-primary-hover shadow-sm">
-              {pizza.category}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-1 flex-col gap-2 p-4">
-          {vendorLabel && (
-            <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">
-              <Store className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              <span className="truncate">{vendorLabel}</span>
-            </p>
-          )}
-          {pizza.location && (
-            <p className="flex items-center gap-1.5 truncate text-sm text-muted-foreground">
-              <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{pizza.location}</span>
-            </p>
-          )}
-
-          <h3 className="text-lg font-extrabold leading-snug text-foreground">{pizza.name}</h3>
-          {pizza.description && (
-            <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">{pizza.description}</p>
-          )}
-
-          <div className="mt-auto flex items-center justify-between gap-3 pt-3">
-            <span className="text-xl font-extrabold text-primary-hover">{formatPrice(pizza.price)}</span>
-            <Link
-              href={`/menu?pizza=${pizza.id}`}
-              aria-label={`View details for ${pizza.name}`}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-bold text-white transition-colors after:absolute after:inset-0 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              View Details
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
-      </article>
-    </motion.li>
   );
 }
