@@ -192,9 +192,10 @@ export async function fetchPizzaDetails(id: string, signal: AbortSignal): Promis
 
 /**
  * Ordering is gated to signed-in customers in MenuPage (guests are sent to
- * sign-in), so this request carries the Bearer token. customerId/vendorId are
- * NOT sent in the body — known pre-existing mismatch with the backend, which
- * currently reads them from the body (reported, backend unchanged).
+ * sign-in), so this request carries the Bearer token. Only the three form
+ * fields are sent — customerId, customerName and vendorId are derived
+ * server-side from the verified JWT and the pizza document, never trusted
+ * from the body.
  */
 export async function createOrder(input: OrderInput): Promise<void> {
   await authedRequest(resolve(CREATE_ORDER), {
