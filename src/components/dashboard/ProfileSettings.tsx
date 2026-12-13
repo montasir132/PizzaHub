@@ -6,7 +6,7 @@
  * subscription are read-only (the server rejects them with 403 anyway).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "@heroui/react";
@@ -25,15 +25,23 @@ const inputClass =
 interface ProfileSettingsProps {
   /** Defaults to the signed-in user's id. */
   userId?: string;
+  /**
+   * Profile fetched server-side (profile page, JWT via getTokenFromServer).
+   * When present the first client fetch is skipped — never two loads of the
+   * same profile. Any later retry still fetches client-side as usual.
+   */
+  initialProfile?: DashboardProfile;
 }
 
-export default function ProfileSettings({ userId }: ProfileSettingsProps) {
+export default function ProfileSettings({ userId, initialProfile }: ProfileSettingsProps) {
   const sessionUser = useDashboardUser();
   const id = userId ?? sessionUser.id;
   const router = useRouter();
 
-  const [profile, setProfile] = useState<DashboardProfile | null>(null);
-  const [statusState, setStatusState] = useState<{ key: string; status: "error" | "ready" }>({ key: "", status: "ready" });
+  const [profile, setProfile] = useState<DashboardProfile | null>(initialProfile ?? null);
+  const [statusState, setStatusState] = useState<{ key: string; status: "error" | "ready" }>(() =>
+    initialProfile ? { key: `${id}|0`, status: "ready" } : { key: "", status: "ready" }
+  );
   const [errorMsg, setErrorMsg] = useState("");
   const [retry, setRetry] = useState(0);
 
@@ -43,17 +51,22 @@ export default function ProfileSettings({ userId }: ProfileSettingsProps) {
   const status: "loading" | "error" | "ready" =
     statusState.key === requestKey ? statusState.status : "loading";
 
-  const [name, setName] = useState("");
-  const [image, setImage] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
+  const [name, setName] = useState(initialProfile?.name ?? "");
+  const [image, setImage] = useState(initialProfile?.image ?? "");
+  const [phone, setPhone] = useState(initialProfile?.phone ?? "");
+  const [address, setAddress] = useState(initialProfile?.address ?? "");
   const [saving, setSaving] = useState(false);
 
+  // The request key already resolved during SSR — skip the duplicate fetch.
+  const resolvedKeyRef = useRef(initialProfile ? requestKey : "");
+
   useEffect(() => {
+    if (resolvedKeyRef.current === requestKey) return;
     const ac = new AbortController();
     fetchProfile(id)
       .then((p) => {
         if (ac.signal.aborted) return;
+        resolvedKeyRef.current = requestKey;
         setProfile(p);
         setName(p.name);
         setImage(p.image ?? "");
