@@ -129,7 +129,7 @@ export default function DashboardNavbar({ onToggleSidebar }: DashboardNavbarProp
         ) : null}
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <CartButton />
+          <CartButton role={user.role} />
           <NotificationBell />
           <UserDropdown user={navUser} />
         </div>

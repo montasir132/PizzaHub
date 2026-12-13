@@ -5,12 +5,19 @@
  * Menu page and the dashboard Cart page. Persists to localStorage — there is
  * no cart backend (by design) and cart items are NOT orders.
  *
+ * Storage is user-specific: a signed-in viewer reads and writes
+ * `cart_<userId>`, while signed-out browsing keeps the original shared guest
+ * key. The viewer comes from the Better Auth session (never from
+ * localStorage), so one account's cart is never displayed to another, and
+ * signing out only switches keys — it never deletes a user's saved cart.
+ *
  * localStorage is an external system, so the store is exposed with
  * `useSyncExternalStore`: SSR and the hydration pass see the empty snapshot,
  * then React re-renders with the stored cart — no setState-in-effect.
  */
 
-import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { authClient } from "@/lib/auth-client";
 
 export interface CartItem {
   /** Pizza id (`_id` from the menu API). */
@@ -36,12 +43,15 @@ interface CartContextValue {
   clearCart: () => void;
 }
 
-const STORAGE_KEY = "pizzahub-cart-v1";
+/** Signed-out browsing keeps the original shared key (guest cart behavior). */
+const GUEST_KEY = "pizzahub-cart-v1";
+/** Signed-in carts are namespaced by the authenticated user's stable id. */
+const storageKeyFor = (userId: string) => `cart_${userId}`;
 const EMPTY: CartItem[] = [];
 
-function readStored(): CartItem[] {
+function readStored(key: string): CartItem[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -69,9 +79,16 @@ function readStored(): CartItem[] {
 /* ------------------------- module-level store ---------------------------- */
 
 const listeners = new Set<() => void>();
-// Read once when the browser bundle loads (before hydration); the server
-// always sees EMPTY so SSR markup matches the hydration pass.
-let items: CartItem[] = typeof window === "undefined" ? EMPTY : readStored();
+// localStorage key owned by the current viewer: guests share the legacy key,
+// signed-in users get `cart_<userId>` so accounts never share a cart.
+let activeKey = GUEST_KEY;
+// Stays false until the Better Auth session says who is viewing. Until then
+// the snapshot is EMPTY, so no cart — especially not a previous user's —
+// can flash before the viewer is known (SSR and hydration also see EMPTY).
+let viewerKnown = false;
+// Seeded from the guest key so a write landing before the session resolves
+// merges correctly instead of overwriting; getSnapshot hides it until then.
+let items: CartItem[] = typeof window === "undefined" ? EMPTY : readStored(GUEST_KEY);
 
 function subscribe(callback: () => void): () => void {
   listeners.add(callback);
@@ -80,7 +97,7 @@ function subscribe(callback: () => void): () => void {
   };
 }
 
-const getSnapshot = () => items;
+const getSnapshot = () => (viewerKnown ? items : EMPTY);
 const getServerSnapshot = () => EMPTY;
 
 function notify() {
@@ -91,7 +108,7 @@ function notify() {
 function commit(next: CartItem[]) {
   items = next;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(activeKey, JSON.stringify(next));
   } catch {
     // Storage full/private mode — cart still works for this session.
   }
@@ -101,8 +118,8 @@ function commit(next: CartItem[]) {
 if (typeof window !== "undefined") {
   // Keep tabs in sync (storage events fire in *other* tabs, never the writer).
   window.addEventListener("storage", (e) => {
-    if (e.key === STORAGE_KEY) {
-      items = readStored();
+    if (e.key === activeKey) {
+      items = readStored(activeKey);
       notify();
     }
   });
@@ -130,12 +147,40 @@ function clearCart() {
   commit(EMPTY);
 }
 
+/**
+ * Point the store at the viewer's own storage key. Called from
+ * <CartProvider> with the Better Auth session's user id (null = signed out).
+ * It only ever reads: switching accounts never writes to or deletes another
+ * key, so each `cart_<id>` survives logout untouched.
+ */
+function setViewer(userId: string | null) {
+  const key = userId ? storageKeyFor(userId) : GUEST_KEY;
+  if (viewerKnown && key === activeKey) return;
+  viewerKnown = true;
+  activeKey = key;
+  items = readStored(key);
+  notify();
+}
+
 /* ------------------------------ provider --------------------------------- */
 
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const current = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+  // Bind the store to the authenticated viewer. The session comes from
+  // Better Auth's httpOnly cookie via the existing auth client — the id and
+  // role are never read from localStorage. While the session resolves the
+  // snapshot stays empty; sign-out only falls back to the guest key and
+  // leaves every `cart_<id>` in place for that user's next visit.
+  const { data: session, isPending } = authClient.useSession();
+  const userId: string | null = session?.user?.id ?? null;
+
+  useEffect(() => {
+    if (isPending) return; // viewer unknown → keep the empty snapshot
+    setViewer(userId);
+  }, [isPending, userId]);
 
   const value = useMemo<CartContextValue>(() => {
     const count = current.reduce((sum, i) => sum + i.quantity, 0);

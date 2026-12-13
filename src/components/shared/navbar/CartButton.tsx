@@ -3,16 +3,25 @@
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ShoppingCart } from "lucide-react";
-import { accountPaths } from "./nav-links";
+import { accountPaths, type UserRole } from "./nav-links";
 import { useCart } from "@/components/shared/cart/cart-context";
 
 interface CartButtonProps {
+  /**
+   * Role from the server-verified Better Auth session (never localStorage).
+   * The cart — icon and count — is a customer-only surface: vendors, admins
+   * and guests render nothing.
+   */
+  role: UserRole | null;
   /** Overrides the live count from the shared cart store (mainly for tests). */
   count?: number;
 }
 
-export default function CartButton({ count }: CartButtonProps = {}) {
+export default function CartButton({ role, count }: CartButtonProps) {
   const cart = useCart();
+  // Role gate lives here so every navbar gets it; the hook above stays
+  // unconditional as React requires.
+  if (role !== "customer") return null;
   const value = count ?? cart.count;
   const label =
     value > 0

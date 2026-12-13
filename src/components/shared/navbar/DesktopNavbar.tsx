@@ -35,7 +35,7 @@ export default function DesktopNavbar({ user }: DesktopNavbarProps) {
         <div className="flex items-center gap-2">
           {user ? (
             <>
-              <CartButton />
+              <CartButton role={user.role} />
               <UserDropdown user={user} />
             </>
           ) : (

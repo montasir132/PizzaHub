@@ -66,7 +66,7 @@ export default function MobileNavbar({ user }: MobileNavbarProps) {
         <NavbarLogo iconClassName="size-7" className="gap-1.5" />
 
         <div className="flex items-center gap-1">
-          {user && <CartButton />}
+          {user && <CartButton role={user.role} />}
           <motion.button
             ref={toggleRef}
             type="button"
