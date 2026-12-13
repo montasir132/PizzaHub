@@ -169,3 +169,120 @@
     @apply font-sans;
   }
 }
+
+/* ================================
+   Toast notifications (global)
+   HeroUI's stock toasts are light cards with lightly-tinted text, which is
+   hard to read for success / danger / warning / info. These rules restyle the
+   SAME toast markup (HeroUI's toast--* variant classes) with solid,
+   high-contrast backgrounds, bold typography and visible icons. The toast
+   queue, triggers, timing and bottom-center placement are untouched.
+================================================ */
+
+/* Above dialogs and overlays (HeroUI overlay = 100000). */
+.toast-region {
+  z-index: 100001;
+}
+
+.toast {
+  max-width: min(calc(100vw - 2rem), 26rem);
+  border: 1px solid rgb(0 0 0 / 8%);
+  border-radius: 1rem;
+  box-shadow:
+    0 10px 30px rgb(15 23 42 / 22%),
+    0 2px 8px rgb(15 23 42 / 12%);
+}
+
+.toast__title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.toast__description {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* The status icon follows the variant's text color. */
+.toast__indicator {
+  color: currentColor;
+}
+
+/* Close button stays legible on colored backgrounds. */
+.toast .toast__close-button {
+  border-color: rgb(255 255 255 / 45%);
+  background: rgb(255 255 255 / 18%);
+  color: #fff;
+}
+.toast .toast__close-button:hover,
+.toast .toast__close-button[data-hovered="true"] {
+  background: rgb(255 255 255 / 32%);
+}
+
+/* ---- solid variant backgrounds (white text ≥ 4.5:1 contrast) ---- */
+.toast.toast--success {
+  background: #15803d;
+  border-color: #14532d;
+  color: #fff;
+}
+.toast.toast--danger {
+  background: #b91c1c;
+  border-color: #7f1d1d;
+  color: #fff;
+}
+.toast.toast--warning {
+  background: #b45309;
+  border-color: #78350f;
+  color: #fff;
+}
+.toast.toast--accent {
+  background: #1d4ed8;
+  border-color: #1e3a8a;
+  color: #fff;
+}
+
+.toast.toast--success .toast__title,
+.toast.toast--danger .toast__title,
+.toast.toast--warning .toast__title,
+.toast.toast--accent .toast__title {
+  color: #fff;
+}
+
+.toast.toast--success .toast__description,
+.toast.toast--danger .toast__description,
+.toast.toast--warning .toast__description,
+.toast.toast--accent .toast__description {
+  color: rgb(255 255 255 / 95%);
+}
+
+.toast.toast--success .toast__indicator,
+.toast.toast--danger .toast__indicator,
+.toast.toast--warning .toast__indicator,
+.toast.toast--accent .toast__indicator {
+  color: #fff;
+}
+
+/* ---- default variant: solid light card with strong text ---- */
+.toast.toast--default {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+.toast.toast--default .toast__title {
+  color: var(--foreground);
+}
+.toast.toast--default .toast__description {
+  color: var(--muted-foreground);
+}
+.toast.toast--default .toast__indicator {
+  color: var(--primary);
+}
+.toast.toast--default .toast__close-button {
+  border-color: var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+}
+.toast.toast--default .toast__close-button:hover,
+.toast.toast--default .toast__close-button[data-hovered="true"] {
+  background: var(--pink-light);
+}

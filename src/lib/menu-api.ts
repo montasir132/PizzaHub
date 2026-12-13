@@ -15,6 +15,8 @@ export type Pizza = {
   image: string | null;
   location: string;
   vendorName: string | null;
+  /** Raw owner id from the pizza doc — used as a display fallback when no vendor name is exposed. */
+  vendorId: string | null;
   createdAt: string | null;
 };
 export type SortKey = "newest" | "price_asc" | "price_desc";
@@ -48,6 +50,8 @@ const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const GET_PIZZAS = process.env.NEXT_PUBLIC_GET_PIZZAS_API_URL ?? "";
 const GET_DETAILS = process.env.NEXT_PUBLIC_GET_PIZZA_DETAILS_API_URL ?? "";
 const CREATE_ORDER = process.env.NEXT_PUBLIC_CREATE_ORDER_API_URL ?? "";
+// Existing backend endpoint (GET /featuredPizzaCollection) — approved + featured only.
+const FEATURED = process.env.NEXT_PUBLIC_FEATURED_PIZZAS_API_URL ?? "";
 
 /** Env value may be a full URL or a path relative to NEXT_PUBLIC_API_BASE_URL. */
 export const resolve = (p: string) => (/^https?:\/\//i.test(p) ? p : `${BASE.replace(/\/$/, "")}/${p.replace(/^\//, "")}`);
@@ -146,13 +150,16 @@ export function normalizePizza(raw: unknown): Pizza | null {
   const price = Number(r.price);
   return {
     id,
-    name: str(r.name ?? r.title),
+    // The backend stores the display name as `itemName` (name/title kept as
+    // aliases for any doc shaped differently).
+    name: str(r.name ?? r.title ?? r.itemName),
     category: isObj(cat) ? str(cat.name) : str(cat),
     description: str(r.description),
     price: Number.isFinite(price) ? price : 0,
     image: str(r.image ?? r.imageUrl ?? r.photo ?? (Array.isArray(r.images) ? r.images[0] : "")) || null,
     location: str(r.location ?? r.availableLocation ?? vendor.location ?? vendor.address),
     vendorName: str(r.vendorName ?? r.restaurantName ?? vendor.restaurantName ?? vendor.businessName ?? vendor.name) || null,
+    vendorId: str(r.vendorId ?? r.ownerId) || null,
     createdAt: str(r.createdAt) || null,
   };
 }
@@ -180,6 +187,23 @@ export async function fetchPizzas(query: MenuQuery, signal: AbortSignal): Promis
     total: Number.isFinite(total) ? total : null,
     totalPages: Number.isFinite(pages) && pages > 0 ? pages : null,
   };
+}
+
+/**
+ * Homepage "Featured Pizzas": existing GET /featuredPizzaCollection, which the
+ * backend already filters to approved + featured and sorts newest-first.
+ * Requested with limit=8 (the section's max); fewer items are simply rendered.
+ */
+export async function fetchFeaturedPizzas(signal?: AbortSignal): Promise<Pizza[]> {
+  const base = resolve(FEATURED);
+  const url = `${base}${base.includes("?") ? "&" : "?"}limit=8`;
+  const json = await request(url, { signal });
+  const j = obj(json);
+  const list = (Array.isArray(json) ? json : [j.data, j.items, j.results].find(Array.isArray) ?? []) as unknown[];
+  return list
+    .map(normalizePizza)
+    .filter((x): x is Pizza => x !== null)
+    .slice(0, 8);
 }
 
 export async function fetchPizzaDetails(id: string, signal: AbortSignal): Promise<Pizza> {
