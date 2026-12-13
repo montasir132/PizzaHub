@@ -1,12 +1,4 @@
 "use client";
-
-/**
- * Admin overview: platform-wide statistics from GET /adminDashboardStats.
- * That route sits behind verifyAdmin — until JWT verification is configured,
- * this section renders the API's 401 message in an ErrorState (by design:
- * the UI is built now, backend auth lands later).
- */
-
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
