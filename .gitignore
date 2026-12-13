@@ -19,6 +19,8 @@
 
 # production
 /build
+helper.pdf
+rule.pdf
 
 # misc
 .DS_Store
