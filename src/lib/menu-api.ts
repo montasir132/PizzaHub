@@ -3,6 +3,8 @@
  * If your API differs (param names, response shape, order body), change it here only.
  */
 
+import { getTokenFromClient } from "./getTokenFromClient";
+
 // ---------- types ----------
 export type Pizza = {
   id: string;
@@ -57,11 +59,19 @@ export const obj = (v: unknown): Record<string, unknown> => (isObj(v) ? v : {});
 export const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 
 export async function request(url: string, init?: RequestInit): Promise<unknown> {
+  const { headers, ...rest } = init ?? {};
   let res: Response;
   try {
-    // credentials: "include" sends the Better Auth session cookie.
-    // If your Express API wants a Bearer token instead, add an Authorization header here.
-    res = await fetch(url, { credentials: "include", headers: { Accept: "application/json", ...(init?.headers ?? {}) }, ...init });
+    // cache: "no-store" — API responses are never cached (no revalidate, no
+    // route/data caching, no stale user-specific data).
+    res = await fetch(url, {
+      cache: "no-store",
+      ...rest,
+      // credentials: "include" sends the Better Auth session cookie (public
+      // routes accept it; Bearer tokens are added by authedRequest below).
+      credentials: "include",
+      headers: { Accept: "application/json", ...(headers ?? {}) },
+    });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
     throw new ApiError("Network error. Check your connection and try again.");
@@ -70,9 +80,54 @@ export async function request(url: string, init?: RequestInit): Promise<unknown>
   if (!res.ok || obj(json).success === false) {
     // `msg` is what the server's verifyAdmin middleware returns; `message`/`error` everywhere else.
     const m = obj(json).message ?? obj(json).error ?? obj(json).msg;
-    throw new ApiError(typeof m === "string" && m ? m : `Request failed (${res.status}).`, res.status);
+    // Friendly fallbacks only when the server sends no message — real server
+    // messages are always surfaced as-is.
+    const fallback =
+      res.status === 401
+        ? "Your session has expired. Please sign in again."
+        : res.status === 403
+          ? "You don't have permission to perform this action."
+          : `Request failed (${res.status}).`;
+    throw new ApiError(typeof m === "string" && m ? m : fallback, res.status);
   }
   return json;
+}
+
+// ---------- authenticated requests (client-side JWT) ----------
+/**
+ * One in-flight GET /api/auth/token at a time: parallel dashboard calls share
+ * a single token round-trip. The token is NOT cached between requests — each
+ * sequential call reuses only what is already in flight, so a sign-out can
+ * never hand a stale token to a later request.
+ */
+let tokenInflight: Promise<string> | null = null;
+function getAuthToken(): Promise<string> {
+  if (!tokenInflight) {
+    tokenInflight = getTokenFromClient().finally(() => {
+      tokenInflight = null;
+    });
+  }
+  return tokenInflight;
+}
+
+/**
+ * Authenticated API call: attaches `Authorization: Bearer <jwt>` using the
+ * existing client-side token retrieval. Only call this from Client Components
+ * (server contexts pass a getTokenFromServer token to fetchProfile instead).
+ * A missing/unavailable token fails fast with a clear 401 message instead of
+ * sending a request the server would reject anyway.
+ */
+export async function authedRequest(url: string, init?: RequestInit): Promise<unknown> {
+  let token: string;
+  try {
+    token = await getAuthToken();
+  } catch {
+    throw new ApiError("Your session couldn't be verified. Please sign in again.", 401);
+  }
+  return request(url, {
+    ...init,
+    headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${token}` },
+  });
 }
 
 // ---------- normalising ----------
@@ -135,9 +190,14 @@ export async function fetchPizzaDetails(id: string, signal: AbortSignal): Promis
   return pizza;
 }
 
-/** customerId / vendorId are NOT sent: the backend derives them from the verified session. */
+/**
+ * Ordering is gated to signed-in customers in MenuPage (guests are sent to
+ * sign-in), so this request carries the Bearer token. customerId/vendorId are
+ * NOT sent in the body — known pre-existing mismatch with the backend, which
+ * currently reads them from the body (reported, backend unchanged).
+ */
 export async function createOrder(input: OrderInput): Promise<void> {
-  await request(resolve(CREATE_ORDER), {
+  await authedRequest(resolve(CREATE_ORDER), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

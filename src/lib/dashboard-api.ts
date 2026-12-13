@@ -6,14 +6,17 @@
  * - Errors: `{ message }` — except the verifyAdmin middleware which uses `{ msg }`.
  * - Identity is passed by the client: `?customerId=` / `?vendorId=` / `?id=`
  *   (the backend has no ownership checks yet — authorization lands later).
- * - Admin routes (getUsers, adminDashboardStats, getAdminPizzaCollection,
- *   reviewPizza, updatePizzaStatus, adminDeletePizza, blockUser) require a
- *   Better Auth JWT; without it they answer 401/403 and pages show ErrorState.
+ * - Every request in this file sends `Authorization: Bearer <jwt>` via
+ *   authedRequest (client-side getTokenFromServer is used only by the profile
+ *   page's server-side prefetch). The 7 verifyAdmin routes (getUsers,
+ *   adminDashboardStats, getAdminPizzaCollection, reviewPizza,
+ *   updatePizzaStatus, adminDeletePizza, blockUser) enforce it; the rest
+ *   accept it today and will need it when backend authorization lands.
  * - Pizza status: pending | approved | rejected | inactive.
  *   Order status: pending | accepted | rejected | cancelled.
  */
 
-import { obj, request, resolve, str } from "./menu-api";
+import { authedRequest, obj, request, resolve, str } from "./menu-api";
 
 /* ------------------------------- env URLs -------------------------------- */
 
@@ -283,7 +286,7 @@ function jsonInit(method: string, body: unknown): RequestInit {
 /* ------------------------------- dashboard ------------------------------- */
 
 export async function fetchCustomerStats(customerId: string): Promise<CustomerStats> {
-  const j = obj(await request(`${resolve(CUSTOMER_STATS)}${qs({ customerId })}`));
+  const j = obj(await authedRequest(`${resolve(CUSTOMER_STATS)}${qs({ customerId })}`));
   const d = obj(j.data);
   return {
     totalOrders: num(d.totalOrders),
@@ -294,7 +297,7 @@ export async function fetchCustomerStats(customerId: string): Promise<CustomerSt
 }
 
 export async function fetchVendorStats(vendorId: string): Promise<VendorStats> {
-  const j = obj(await request(`${resolve(VENDOR_STATS)}${qs({ vendorId })}`));
+  const j = obj(await authedRequest(`${resolve(VENDOR_STATS)}${qs({ vendorId })}`));
   const d = obj(j.data);
   return {
     totalPizzas: num(d.totalPizzas),
@@ -306,7 +309,7 @@ export async function fetchVendorStats(vendorId: string): Promise<VendorStats> {
 }
 
 export async function fetchAdminStats(): Promise<AdminStats> {
-  const j = obj(await request(resolve(ADMIN_STATS)));
+  const j = obj(await authedRequest(resolve(ADMIN_STATS)));
   const d = obj(j.data);
   return {
     totalUsers: num(d.totalUsers),
@@ -321,26 +324,26 @@ export async function fetchAdminStats(): Promise<AdminStats> {
 /* --------------------------------- orders -------------------------------- */
 
 export async function fetchMyOrders(customerId: string, status?: OrderStatus | ""): Promise<DashboardOrder[]> {
-  const j = obj(await request(`${resolve(GET_MY_ORDERS)}${qs({ customerId, status })}`));
+  const j = obj(await authedRequest(`${resolve(GET_MY_ORDERS)}${qs({ customerId, status })}`));
   return Array.isArray(j.data) ? j.data.map(normalizeOrder) : [];
 }
 
 export async function fetchOrderDetails(id: string): Promise<DashboardOrder> {
-  const j = obj(await request(resolve(withId(GET_ORDER_DETAILS, id))));
+  const j = obj(await authedRequest(resolve(withId(GET_ORDER_DETAILS, id))));
   return normalizeOrder(j.data);
 }
 
 export async function cancelOrder(id: string): Promise<void> {
-  await request(resolve(withId(CANCEL_ORDER, id)), { method: "PATCH" });
+  await authedRequest(resolve(withId(CANCEL_ORDER, id)), { method: "PATCH" });
 }
 
 export async function fetchVendorOrders(vendorId: string, status?: OrderStatus | ""): Promise<DashboardOrder[]> {
-  const j = obj(await request(`${resolve(GET_VENDOR_ORDERS)}${qs({ vendorId, status })}`));
+  const j = obj(await authedRequest(`${resolve(GET_VENDOR_ORDERS)}${qs({ vendorId, status })}`));
   return Array.isArray(j.data) ? j.data.map(normalizeOrder) : [];
 }
 
 export async function updateOrderStatus(id: string, status: "accepted" | "rejected"): Promise<void> {
-  await request(resolve(withId(UPDATE_ORDER_STATUS, id)), jsonInit("PATCH", { status }));
+  await authedRequest(resolve(withId(UPDATE_ORDER_STATUS, id)), jsonInit("PATCH", { status }));
 }
 
 /* -------------------------- menu (vendor / admin) ------------------------ */
@@ -353,12 +356,12 @@ export interface PizzaQuery {
 }
 
 export async function fetchMyPizzas(vendorId: string, query: PizzaQuery = {}): Promise<PageResult<DashboardPizza>> {
-  const j = await request(`${resolve(GET_MY_PIZZAS)}${qs({ vendorId, ...query })}`);
+  const j = await authedRequest(`${resolve(GET_MY_PIZZAS)}${qs({ vendorId, ...query })}`);
   return normalizePage(j, normalizePizza);
 }
 
 export async function fetchAdminPizzas(query: PizzaQuery = {}): Promise<PageResult<DashboardPizza>> {
-  const j = await request(`${resolve(GET_ADMIN_PIZZAS)}${qs({ ...query })}`);
+  const j = await authedRequest(`${resolve(GET_ADMIN_PIZZAS)}${qs({ ...query })}`);
   return normalizePage(j, normalizePizza);
 }
 
@@ -375,36 +378,46 @@ export interface AddPizzaInput {
 
 /** New pizzas are always created with `status: "pending"` (server-enforced). */
 export async function addPizza(input: AddPizzaInput): Promise<DashboardPizza> {
-  const j = obj(await request(resolve(ADD_PIZZA), jsonInit("POST", input)));
+  const j = obj(await authedRequest(resolve(ADD_PIZZA), jsonInit("POST", input)));
   return normalizePizza(j.data);
 }
 
 export async function updatePizza(id: string, patch: Partial<Omit<AddPizzaInput, "vendorId">>): Promise<void> {
-  await request(resolve(withId(UPDATE_PIZZA, id)), jsonInit("PATCH", patch));
+  await authedRequest(resolve(withId(UPDATE_PIZZA, id)), jsonInit("PATCH", patch));
 }
 
 export async function deletePizza(id: string): Promise<void> {
-  await request(resolve(withId(DELETE_PIZZA, id)), { method: "DELETE" });
+  await authedRequest(resolve(withId(DELETE_PIZZA, id)), { method: "DELETE" });
 }
 
 /** Admin approval workflow step 1: approve/reject a submitted pizza. */
 export async function reviewPizza(id: string, status: "approved" | "rejected", note?: string): Promise<void> {
-  await request(resolve(withId(REVIEW_PIZZA, id)), jsonInit("PATCH", { status, ...(note ? { note } : {}) }));
+  await authedRequest(resolve(withId(REVIEW_PIZZA, id)), jsonInit("PATCH", { status, ...(note ? { note } : {}) }));
 }
 
 /** Admin workflow step 2: deactivate an approved pizza or reactivate an inactive one. */
 export async function updatePizzaStatus(id: string, status: "approved" | "inactive", featured?: boolean): Promise<void> {
-  await request(resolve(withId(UPDATE_PIZZA_STATUS, id)), jsonInit("PATCH", { status, ...(typeof featured === "boolean" ? { featured } : {}) }));
+  await authedRequest(resolve(withId(UPDATE_PIZZA_STATUS, id)), jsonInit("PATCH", { status, ...(typeof featured === "boolean" ? { featured } : {}) }));
 }
 
 export async function adminDeletePizza(id: string): Promise<void> {
-  await request(resolve(withId(ADMIN_DELETE_PIZZA, id)), { method: "DELETE" });
+  await authedRequest(resolve(withId(ADMIN_DELETE_PIZZA, id)), { method: "DELETE" });
 }
 
 /* -------------------------------- profile -------------------------------- */
 
-export async function fetchProfile(id: string): Promise<DashboardProfile> {
-  const j = obj(await request(`${resolve(GET_PROFILE)}${qs({ id })}`));
+/**
+ * `opts.token` is for Server Components: they pass a JWT from
+ * getTokenFromServer. Client callers omit it and receive the client-side
+ * token automatically via authedRequest.
+ */
+export async function fetchProfile(id: string, opts: { token?: string } = {}): Promise<DashboardProfile> {
+  const url = `${resolve(GET_PROFILE)}${qs({ id })}`;
+  const j = obj(
+    opts.token
+      ? await request(url, { headers: { Authorization: `Bearer ${opts.token}` } })
+      : await authedRequest(url)
+  );
   return normalizeProfile(j.data);
 }
 
@@ -418,7 +431,7 @@ export interface UpdateProfileInput {
 
 /** The server rejects role/email/isBlocked/subscription fields with 403. */
 export async function updateProfile(input: UpdateProfileInput): Promise<void> {
-  await request(resolve(UPDATE_PROFILE), jsonInit("PATCH", input));
+  await authedRequest(resolve(UPDATE_PROFILE), jsonInit("PATCH", input));
 }
 
 /* --------------------------------- users --------------------------------- */
@@ -431,18 +444,18 @@ export interface UsersQuery {
 }
 
 export async function fetchUsers(query: UsersQuery = {}): Promise<PageResult<UserRow>> {
-  const j = await request(`${resolve(GET_USERS)}${qs({ ...query })}`);
+  const j = await authedRequest(`${resolve(GET_USERS)}${qs({ ...query })}`);
   return normalizePage(j, normalizeUser);
 }
 
 export async function blockUser(id: string, isBlocked: boolean): Promise<void> {
-  await request(resolve(withId(BLOCK_USER, id)), jsonInit("PATCH", { isBlocked }));
+  await authedRequest(resolve(withId(BLOCK_USER, id)), jsonInit("PATCH", { isBlocked }));
 }
 
 /* --------------------------- subscription / billing ---------------------- */
 
 export async function fetchSubscription(vendorId: string): Promise<SubscriptionInfo> {
-  const j = obj(await request(`${resolve(GET_SUBSCRIPTION)}${qs({ vendorId })}`));
+  const j = obj(await authedRequest(`${resolve(GET_SUBSCRIPTION)}${qs({ vendorId })}`));
   const d = obj(j.data);
   const plan = str(d.plan).toLowerCase() === "premium" ? "premium" : "free";
   return {
@@ -456,6 +469,6 @@ export async function fetchSubscription(vendorId: string): Promise<SubscriptionI
 }
 
 export async function fetchTransactions(): Promise<TransactionRow[]> {
-  const j = obj(await request(resolve(GET_TRANSACTIONS)));
+  const j = obj(await authedRequest(resolve(GET_TRANSACTIONS)));
   return Array.isArray(j.data) ? j.data.map(normalizeTransaction) : [];
 }
