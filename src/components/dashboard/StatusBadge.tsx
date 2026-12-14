@@ -7,6 +7,7 @@ import { cn } from "cn";
 
 const META: Record<string, { label: string; className: string }> = {
   pending: { label: "Pending", className: "border-[#EAB308]/50 bg-[#EAB308]/10 text-[#A16207]" },
+  past_due: { label: "Past Due", className: "border-[#EAB308]/50 bg-[#EAB308]/10 text-[#A16207]" },
   accepted: { label: "Accepted", className: "border-success/40 bg-success/10 text-success" },
   approved: { label: "Approved", className: "border-success/40 bg-success/10 text-success" },
   rejected: { label: "Rejected", className: "border-danger/40 bg-danger/10 text-danger" },

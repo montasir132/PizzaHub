@@ -1,14 +1,17 @@
 "use client";
 
 /**
- * Vendor subscription: read-only plan info from GET /getSubscription.
- * Payment is intentionally UI-only ("Coming Soon") — there is no Stripe,
- * no webhook and no fake payment flow anywhere in this build.
+ * Vendor Subscription section (dashboard tab): current plan + status from
+ * GET /getSubscription, the two available plans, and the "Upgrade to
+ * Premium" flow which POSTs to the existing /api/checkout_sessions route
+ * (Better Auth session verified server-side) and hands the browser over to
+ * Stripe-hosted Checkout. Cancelling there returns here (cancel_url).
  */
 
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { BadgeCheck, Check, Clock, Lock, Sparkles, Zap } from "lucide-react";
+import { toast } from "@heroui/react";
+import { BadgeCheck, Check, Loader2, Sparkles, Zap } from "lucide-react";
 import { ApiError } from "@/lib/menu-api";
 import { fetchSubscription, type SubscriptionInfo } from "@/lib/dashboard-api";
 import DashboardPageHeader from "@/components/dashboard/DashboardPageHeader";
@@ -17,22 +20,75 @@ import ErrorState from "@/components/dashboard/ErrorState";
 import LoadingState from "@/components/dashboard/LoadingState";
 import { RoleGuard, useDashboardUser } from "@/components/dashboard/dashboard-user";
 
+/* -------------------------------- plans ---------------------------------- */
+
 const FREE_FEATURES = [
-  "Up to 3 active menu items",
-  "Appear on the public menu",
-  "Accept customer orders",
-  "Standard review queue",
+  "Up to 3 active pizza listings",
+  "Basic Dashboard",
+  "Standard Review",
 ];
 
 const PREMIUM_FEATURES = [
-  "Unlimited active menu items",
-  "Featured pizza placements",
-  "Priority review queue",
-  "Dedicated support",
+  "Unlimited active pizza listings",
+  "Featured placement",
+  "Priority review",
+  "Premium badge",
+  "Monthly subscription",
 ];
 
-const formatExpiry = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
+/** Read-only price metadata from our own GET /api/subscription/plan route. */
+interface PremiumPlan {
+  priceId: string;
+  amount: number;
+  currency: string;
+  interval: string;
+  intervalCount: number;
+  productName: string | null;
+  active: boolean;
+}
+
+async function fetchPremiumPlan(signal?: AbortSignal): Promise<PremiumPlan> {
+  const res = await fetch("/api/subscription/plan", {
+    cache: "no-store",
+    signal,
+    headers: { Accept: "application/json" },
+  });
+  const json = (await res.json().catch(() => null)) as (Partial<PremiumPlan> & { error?: string }) | null;
+  if (!res.ok || !json?.priceId) {
+    throw new Error(typeof json?.error === "string" ? json.error : "Couldn't load the Premium price.");
+  }
+  return json as PremiumPlan;
+}
+
+/* ------------------------------- formatting ------------------------------ */
+
+const formatDate = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+    : null;
+
+const formatMoney = (amount: number, currency: string) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(amount / 100);
+
+const INTERVAL_LABEL: Record<string, string> = { day: "day", week: "week", month: "month", year: "year" };
+
+const planPriceLabel = (plan: PremiumPlan) =>
+  `${formatMoney(plan.amount, plan.currency)} / ${INTERVAL_LABEL[plan.interval] ?? plan.interval}`;
+
+const FREE_PRICE_LABEL = "$0.00 / month";
+
+/* ------------------------------ info cell -------------------------------- */
+
+function InfoCell({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-border bg-muted/50 px-4 py-3">
+      <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">{label}</p>
+      <div className="mt-1.5 text-sm font-bold text-foreground">{children}</div>
+    </div>
+  );
+}
+
+/* -------------------------------- page ----------------------------------- */
 
 function SubscriptionContent() {
   const user = useDashboardUser();
@@ -45,6 +101,10 @@ function SubscriptionContent() {
   const requestKey = `${user.id}|${retry}`;
   const sectionStatus: "loading" | "error" | "ready" =
     statusState.key === requestKey ? statusState.status : "loading";
+
+  // null-safe so startCheckout can reference it; sub is non-null past the
+  // loading/error early returns below.
+  const activePremium = sub?.plan === "premium" && sub?.status === "active";
 
   useEffect(() => {
     const ac = new AbortController();
@@ -62,6 +122,52 @@ function SubscriptionContent() {
     return () => ac.abort();
   }, [user.id, requestKey]);
 
+  /* Premium price (Stripe Price ID → our API route) — loaded in parallel. */
+  const [plan, setPlan] = useState<PremiumPlan | null>(null);
+  const [planState, setPlanState] = useState<{ key: string; status: "error" | "ready" }>({ key: "", status: "ready" });
+  const planKey = "plan";
+  const planStatus: "loading" | "error" | "ready" = planState.key === planKey ? planState.status : "loading";
+
+  useEffect(() => {
+    const ac = new AbortController();
+    fetchPremiumPlan(ac.signal)
+      .then((p) => {
+        if (ac.signal.aborted) return;
+        setPlan(p);
+        setPlanState({ key: planKey, status: "ready" });
+      })
+      .catch((e: unknown) => {
+        if (ac.signal.aborted || (e as Error).name === "AbortError") return;
+        console.error("Premium price lookup failed:", e);
+        setPlanState({ key: planKey, status: "error" });
+      });
+    return () => ac.abort();
+  }, [planKey]);
+
+  /* Checkout hand-off to Stripe. */
+  const [checkouting, setCheckouting] = useState(false);
+
+  async function startCheckout() {
+    if (checkouting || activePremium) return;
+    setCheckouting(true);
+    try {
+      const res = await fetch("/api/checkout_sessions", {
+        method: "POST",
+        headers: { Accept: "application/json" },
+      });
+      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      if (!res.ok || !json?.url) {
+        throw new Error(typeof json?.error === "string" ? json.error : "Couldn't start checkout. Please try again.");
+      }
+      window.location.assign(json.url); // Stripe-hosted Checkout (cancel returns here)
+    } catch (e) {
+      toast.danger("Couldn't start checkout", {
+        description: e instanceof Error ? e.message : "Please try again.",
+      });
+      setCheckouting(false);
+    }
+  }
+
   if (sectionStatus === "loading") return <LoadingState label="Loading your subscription…" />;
   if (sectionStatus === "error" || !sub) {
     return (
@@ -73,46 +179,67 @@ function SubscriptionContent() {
     );
   }
 
-  const isPremium = sub.plan === "premium";
+  const startedAt = formatDate(sub.startedAt);
+  const renewsAt = formatDate(sub.expiresAt);
+  const priceLabel =
+    planStatus === "loading" ? "Loading…" : planStatus === "error" || !plan ? "Unavailable" : planPriceLabel(plan);
 
   return (
     <>
       <DashboardPageHeader
         title="Subscription"
-        description="Your current plan and what's coming next."
+        description="Your current plan, subscription status and upgrade options."
       />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        {/* Current plan */}
+      <div className="space-y-6">
+        {/* --------------------------- Current plan --------------------------- */}
         <motion.section
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: "easeOut" }}
           className={`rounded-2xl border bg-card p-6 ${
-            isPremium ? "border-secondary/50 shadow-(--shadow)" : "border-border"
+            activePremium ? "border-secondary/50 shadow-(--shadow)" : "border-border"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span
                 className={`grid size-12 place-items-center rounded-xl ${
-                  isPremium ? "bg-secondary/10 text-secondary" : "bg-pink-light text-primary"
+                  activePremium ? "bg-secondary/10 text-secondary" : "bg-pink-light text-primary"
                 }`}
               >
-                {isPremium ? <BadgeCheck className="size-6" aria-hidden="true" /> : <Zap className="size-6" aria-hidden="true" />}
+                {activePremium ? <BadgeCheck className="size-6" aria-hidden="true" /> : <Zap className="size-6" aria-hidden="true" />}
               </span>
               <div>
                 <p className="text-lg font-extrabold text-foreground">
-                  {isPremium ? "Premium" : "Free"} Plan
+                  {sub.plan === "premium" ? "Premium" : "Free"} Plan
                 </p>
                 <p className="text-sm text-muted-foreground">{sub.vendorName || user.name}</p>
               </div>
             </div>
-            <StatusBadge status={sub.plan} />
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={sub.plan} />
+              <StatusBadge status={sub.status} />
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <InfoCell label="Monthly Price">
+              {sub.plan === "premium" ? priceLabel : FREE_PRICE_LABEL}
+            </InfoCell>
+            <InfoCell label="Subscription Start">{startedAt ?? "—"}</InfoCell>
+            <InfoCell label="Next Renewal">{renewsAt ?? "—"}</InfoCell>
+            <InfoCell label="Active Listings">
+              {sub.plan === "premium"
+                ? "Unlimited"
+                : sub.maxActiveMenuItems !== null
+                  ? `Up to ${sub.maxActiveMenuItems}`
+                  : "—"}
+            </InfoCell>
           </div>
 
           <ul className="mt-5 space-y-2.5">
-            {(isPremium ? PREMIUM_FEATURES : FREE_FEATURES).map((feature) => (
+            {(sub.plan === "premium" ? PREMIUM_FEATURES : FREE_FEATURES).map((feature) => (
               <li key={feature} className="flex items-start gap-2.5 text-sm leading-6 text-foreground">
                 <Check className="mt-1 size-4 shrink-0 text-success" aria-hidden="true" />
                 {feature}
@@ -120,52 +247,148 @@ function SubscriptionContent() {
             ))}
           </ul>
 
-          {isPremium && sub.expiresAt ? (
+          {activePremium && renewsAt ? (
             <p className="mt-5 rounded-xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
-              Renews on <strong className="text-foreground">{formatExpiry(sub.expiresAt)}</strong>
+              Renews on <strong className="text-foreground">{renewsAt}</strong>
             </p>
-          ) : !isPremium && sub.maxActiveMenuItems !== null ? (
+          ) : sub.status === "past_due" ? (
+            <p className="mt-5 rounded-xl border border-[#EAB308]/40 bg-[#EAB308]/5 px-4 py-3 text-sm text-muted-foreground">
+              <strong className="text-[#A16207]">Payment past due.</strong> Your Premium features stay limited until
+              the subscription is settled.
+            </p>
+          ) : sub.status === "cancelled" ? (
             <p className="mt-5 rounded-xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
-              You can have up to <strong className="text-foreground">{sub.maxActiveMenuItems}</strong> active menu
-              items on the free plan.
+              Your subscription is cancelled{renewsAt ? (
+                <>
+                  {" "}and ends on <strong className="text-foreground">{renewsAt}</strong>
+                </>
+              ) : null}
+              .
+            </p>
+          ) : !activePremium && sub.maxActiveMenuItems !== null ? (
+            <p className="mt-5 rounded-xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
+              You can have up to <strong className="text-foreground">{sub.maxActiveMenuItems}</strong> active pizza
+              listings on the free plan.
             </p>
           ) : null}
         </motion.section>
 
-        {/* Upgrade — UI only */}
-        <motion.section
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: "easeOut", delay: 0.08 }}
-          className="h-fit rounded-2xl border border-dashed border-border bg-card p-6"
-        >
-          <div className="flex items-center gap-2">
-            <Sparkles className="size-5 text-secondary" aria-hidden="true" />
-            <h2 className="text-base font-extrabold text-foreground">Premium</h2>
-            <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground">
-              <Clock className="size-3" aria-hidden="true" /> Coming Soon
-            </span>
+        {/* -------------------------- Available plans ------------------------- */}
+        <section>
+          <h2 className="text-base font-extrabold text-foreground">Available Plans</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Pick the plan that fits your pizzeria — upgrades happen instantly through secure Stripe checkout.
+          </p>
+
+          <div className="mt-4 grid gap-6 lg:grid-cols-2">
+            {/* Free */}
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: "easeOut", delay: 0.05 }}
+              className="flex flex-col rounded-2xl border border-border bg-card p-6"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-10 place-items-center rounded-xl bg-pink-light text-primary">
+                    <Zap className="size-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="text-base font-extrabold text-foreground">Free</h3>
+                    <p className="text-sm text-muted-foreground">{FREE_PRICE_LABEL}</p>
+                  </div>
+                </div>
+                {sub.plan === "free" ? <StatusBadge status="free" /> : null}
+              </div>
+
+              <ul className="mt-5 flex-1 space-y-2.5">
+                {FREE_FEATURES.map((feature) => (
+                  <li key={feature} className="flex items-start gap-2.5 text-sm leading-6 text-foreground">
+                    <Check className="mt-1 size-4 shrink-0 text-success" aria-hidden="true" />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+
+              {sub.plan === "free" ? (
+                <p className="mt-5 rounded-xl bg-muted/60 px-4 py-3 text-center text-sm font-bold text-muted-foreground">
+                  Your current plan
+                </p>
+              ) : null}
+            </motion.div>
+
+            {/* Premium */}
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: "easeOut", delay: 0.12 }}
+              className={`flex flex-col rounded-2xl border bg-card p-6 ${
+                activePremium ? "border-secondary/50 shadow-(--shadow)" : "border-secondary/40"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-10 place-items-center rounded-xl bg-secondary/10 text-secondary">
+                    <Sparkles className="size-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="text-base font-extrabold text-foreground">Premium</h3>
+                    <p className="text-sm text-muted-foreground">
+                      {planStatus === "loading" ? (
+                        <span className="animate-pulse">Loading price…</span>
+                      ) : planStatus === "error" || !plan ? (
+                        <span title="The Premium price couldn't be loaded right now.">Price unavailable</span>
+                      ) : (
+                        planPriceLabel(plan)
+                      )}
+                    </p>
+                  </div>
+                </div>
+                {activePremium ? <StatusBadge status="premium" /> : null}
+              </div>
+
+              <ul className="mt-5 flex-1 space-y-2.5">
+                {PREMIUM_FEATURES.map((feature) => (
+                  <li key={feature} className="flex items-start gap-2.5 text-sm leading-6 text-foreground">
+                    <Check className="mt-1 size-4 shrink-0 text-secondary" aria-hidden="true" />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+
+              {activePremium ? (
+                <div className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm font-bold text-success">
+                  <BadgeCheck className="size-4" aria-hidden="true" /> You&rsquo;re on Premium
+                  {renewsAt ? <span className="font-semibold text-muted-foreground">· renews {renewsAt}</span> : null}
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={startCheckout}
+                    disabled={checkouting}
+                    aria-busy={checkouting}
+                    className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {checkouting ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Redirecting to Stripe…
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="size-4" aria-hidden="true" /> Upgrade to Premium
+                      </>
+                    )}
+                  </button>
+                  <p className="mt-3 text-center text-xs leading-5 text-muted-foreground">
+                    Secure checkout by Stripe. Cancelling there brings you straight back here — nothing is charged
+                    until you confirm.
+                  </p>
+                </>
+              )}
+            </motion.div>
           </div>
-
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Unlimited menu items, featured placements and priority review. Online payment is not enabled yet — when it
-            launches, upgrading will take a single click from this page.
-          </p>
-
-          <button
-            type="button"
-            disabled
-            aria-disabled="true"
-            title="Payments are coming soon"
-            className="mt-5 inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-white opacity-60"
-          >
-            <Lock className="size-4" aria-hidden="true" /> Upgrade — Coming Soon
-          </button>
-
-          <p className="mt-3 text-center text-xs text-muted-foreground">
-            No payment will be processed.
-          </p>
-        </motion.section>
+        </section>
       </div>
     </>
   );

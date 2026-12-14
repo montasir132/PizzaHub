@@ -122,11 +122,22 @@ export interface AdminStats {
   totalTransactions: number;
 }
 
+/**
+ * Subscription lifecycle as displayed in the vendor dashboard. The backend
+ * may return `status` directly; until it does, `fetchSubscription` derives a
+ * safe value from plan + expiry (free → inactive, premium → active unless
+ * expired) — "cancelled"/"past_due" only ever come from the server.
+ */
+export type SubscriptionStatus = "active" | "inactive" | "cancelled" | "past_due";
+
 export interface SubscriptionInfo {
   vendorId: string;
   vendorName: string;
   plan: "free" | "premium";
   isPremium: boolean;
+  status: SubscriptionStatus;
+  /** When the current subscription started — null until the backend provides it. */
+  startedAt: string | null;
   expiresAt: string | null;
   maxActiveMenuItems: number | null;
 }
@@ -458,12 +469,27 @@ export async function fetchSubscription(vendorId: string): Promise<SubscriptionI
   const j = obj(await authedRequest(`${resolve(GET_SUBSCRIPTION)}${qs({ vendorId })}`));
   const d = obj(j.data);
   const plan = str(d.plan).toLowerCase() === "premium" ? "premium" : "free";
+  const expiresAt = strOrNull(d.expiresAt);
+  // Server-provided status wins; otherwise derive one that can never claim
+  // "active" for a free or expired plan.
+  const rawStatus = str(d.status).trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const knownStatuses: SubscriptionStatus[] = ["active", "inactive", "cancelled", "past_due"];
+  const notExpired = !expiresAt || new Date(expiresAt).getTime() > Date.now();
+  const status: SubscriptionStatus = knownStatuses.includes(rawStatus as SubscriptionStatus)
+    ? (rawStatus as SubscriptionStatus)
+    : plan === "premium"
+      ? notExpired
+        ? "active"
+        : "inactive"
+      : "inactive";
   return {
     vendorId: str(d.vendorId ?? vendorId),
     vendorName: str(d.vendorName),
     plan,
     isPremium: bool(d.isPremium) || plan === "premium",
-    expiresAt: strOrNull(d.expiresAt),
+    status,
+    startedAt: strOrNull(d.startedAt ?? d.startDate),
+    expiresAt,
     maxActiveMenuItems: d.maxActiveMenuItems === null || d.maxActiveMenuItems === undefined ? null : num(d.maxActiveMenuItems),
   };
 }
