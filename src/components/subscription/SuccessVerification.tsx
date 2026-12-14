@@ -12,7 +12,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { AlertCircle, ArrowRight, BadgeCheck, Clock, CreditCard, ShieldCheck } from "lucide-react";
 import { ApiError } from "@/lib/menu-api";
-import { fetchSubscription } from "@/lib/dashboard-api";
+import { fetchSubscription, verifyCheckout, type ApprovalStatus } from "@/lib/dashboard-api";
 import ErrorState from "@/components/dashboard/ErrorState";
 import LoadingState from "@/components/dashboard/LoadingState";
 
@@ -22,6 +22,8 @@ interface SuccessVerificationProps {
   /** Verified server-side Better Auth user id (never taken from the URL). */
   userId: string;
   outcome: SuccessOutcome;
+  /** Checkout session id from Stripe's success_url — verified by the backend. */
+  sessionId: string | null;
   /** Checkout total in cents, from the Stripe session (null when unavailable). */
   amountTotal: number | null;
   currency: string | null;
@@ -69,30 +71,45 @@ function StatusRow({
   );
 }
 
-export default function SuccessVerification({ userId, outcome, amountTotal, currency }: SuccessVerificationProps) {
+export default function SuccessVerification({ userId, outcome, sessionId, amountTotal, currency }: SuccessVerificationProps) {
   const [state, setState] = useState<VerifyState>(outcome === "complete" ? "verifying" : "error");
   const [errorMsg, setErrorMsg] = useState("");
   const [attempt, setAttempt] = useState(0);
+  /** Approval decision reported by the backend (null until it answers). */
+  const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus | null>(null);
 
   const verify = useCallback(() => {
     let cancelled = false;
     // No synchronous setState here (react-hooks/set-state-in-effect): the
     // caller sets "verifying" before triggering a run.
-    fetchSubscription(userId)
-      .then((s) => {
+    (async () => {
+      // 1. Ask the backend to verify this Checkout session and record the
+      //    payment as awaiting admin approval. Idempotent — a failure (the
+      //    webhook may have recorded it first) must not block the read below.
+      if (sessionId) {
+        try {
+          await verifyCheckout(sessionId);
+        } catch {
+          // Ignored on purpose: fetchSubscription reports the authoritative state.
+        }
+      }
+      // 2. Read the subscription + approval state the server holds.
+      try {
+        const s = await fetchSubscription(userId);
         if (cancelled) return;
         const active = s.plan === "premium" && s.status === "active";
+        setApprovalStatus(s.approvalStatus);
         setState(active ? "verified" : "pending");
-      })
-      .catch((e: unknown) => {
+      } catch (e: unknown) {
         if (cancelled) return;
         setErrorMsg(e instanceof ApiError ? e.message : "Couldn't verify your subscription.");
         setState("error");
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, sessionId]);
 
   useEffect(() => {
     if (outcome !== "complete") return;
@@ -183,6 +200,14 @@ export default function SuccessVerification({ userId, outcome, amountTotal, curr
             <span className="font-bold text-success">Premium is active on your account</span>
           ) : state === "verifying" ? (
             <span className="font-semibold text-muted-foreground">Waiting for verification…</span>
+          ) : approvalStatus === "pending" ? (
+            <span className="font-semibold text-muted-foreground">
+              Not activated yet — Premium activates once an admin approves your payment.
+            </span>
+          ) : approvalStatus === "rejected" ? (
+            <span className="font-semibold text-danger">
+              Not activated — the payment was rejected. Please contact support.
+            </span>
           ) : (
             <span className="font-semibold text-muted-foreground">
               Not activated yet — activation happens only after the server confirms your subscription.
@@ -211,12 +236,30 @@ export default function SuccessVerification({ userId, outcome, amountTotal, curr
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
-          className="mt-5 rounded-xl border border-[#EAB308]/40 bg-[#EAB308]/5 px-4 py-3"
+          role="status"
+          className={`mt-5 rounded-xl border px-4 py-3 ${
+            approvalStatus === "rejected" ? "border-danger/40 bg-danger/5" : "border-[#EAB308]/40 bg-[#EAB308]/5"
+          }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm leading-6 text-muted-foreground">
-              <strong className="text-[#A16207]">Almost there.</strong> Your payment went through, but the server
-              hasn&rsquo;t confirmed the subscription yet. Premium stays off until it does.
+              {approvalStatus === "pending" ? (
+                <>
+                  <strong className="text-[#A16207]">Payment Successful — Waiting for Admin Approval.</strong>{" "}
+                  Your payment was recorded and an admin will review it shortly — Premium activates as soon as the
+                  payment is approved. Track it on your Subscription page.
+                </>
+              ) : approvalStatus === "rejected" ? (
+                <>
+                  <strong className="text-danger">Payment Rejected — Please Contact Support.</strong> Your payment
+                  could not be approved and any Stripe subscription was cancelled. Premium stays off.
+                </>
+              ) : (
+                <>
+                  <strong className="text-[#A16207]">Almost there.</strong> Your payment went through, but the server
+                  hasn&rsquo;t confirmed the subscription yet. Premium stays off until it does.
+                </>
+              )}
             </p>
             <button
               type="button"

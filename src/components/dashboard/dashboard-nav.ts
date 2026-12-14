@@ -57,6 +57,7 @@ export const DASHBOARD_NAV: Record<UserRole, DashboardNavItem[]> = {
     { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
     { label: "Manage Users", href: "/dashboard/users", icon: Users },
     { label: "Manage Menu", href: "/dashboard/manage-menu", icon: Pizza },
+    { label: "Payment Approvals", href: "/dashboard/payments", icon: CreditCard },
     { label: "Transactions", href: "/dashboard/transactions", icon: Wallet },
     { label: "Profile", href: "/dashboard/profile", icon: Settings },
   ],

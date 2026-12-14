@@ -26,7 +26,15 @@ export default async function Success({
   }
 
   if (!session_id || !session_id.startsWith("cs_")) {
-    return <SuccessVerification userId={user.id} outcome="invalid" amountTotal={null} currency={null} />;
+    return (
+      <SuccessVerification
+        userId={user.id}
+        outcome="invalid"
+        sessionId={null}
+        amountTotal={null}
+        currency={null}
+      />
+    );
   }
 
   let outcome: SuccessOutcome = "invalid";
@@ -60,7 +68,13 @@ export default async function Success({
 
   return (
     <main className="mx-auto w-full max-w-xl px-4 py-10 sm:py-16">
-      <SuccessVerification userId={user.id} outcome={outcome} amountTotal={amountTotal} currency={currency} />
+      <SuccessVerification
+        userId={user.id}
+        outcome={outcome}
+        sessionId={outcome === "complete" ? session_id : null}
+        amountTotal={amountTotal}
+        currency={currency}
+      />
     </main>
   );
 }

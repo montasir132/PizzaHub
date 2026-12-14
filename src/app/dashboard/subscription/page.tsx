@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { toast } from "@heroui/react";
-import { BadgeCheck, Check, Loader2, Sparkles, Zap } from "lucide-react";
+import { AlertCircle, BadgeCheck, Check, Clock, Loader2, Sparkles, Zap } from "lucide-react";
 import { ApiError } from "@/lib/menu-api";
 import { fetchSubscription, type SubscriptionInfo } from "@/lib/dashboard-api";
 import DashboardPageHeader from "@/components/dashboard/DashboardPageHeader";
@@ -184,6 +184,42 @@ function SubscriptionContent() {
   const priceLabel =
     planStatus === "loading" ? "Loading…" : planStatus === "error" || !plan ? "Unavailable" : planPriceLabel(plan);
 
+  /**
+   * Prescribed headline states, driven purely by backend data — the page
+   * never derives or mutates approval itself.
+   * - rejected   → Payment Rejected — Please Contact Support
+   * - pending    → Payment Successful — Waiting for Admin Approval
+   * - approved   → Premium Subscription Active (while the plan is usable)
+   */
+  const approvalBanner =
+    sub.approvalStatus === "rejected"
+      ? {
+          text: "Payment Rejected — Please Contact Support",
+          hint: "Your payment could not be approved and any Stripe subscription was cancelled. Premium stays off — contact support if you believe this was a mistake.",
+          className: "border-danger/40 bg-danger/5",
+          textClass: "text-danger",
+          icon: <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />,
+        }
+      : sub.approvalStatus === "pending"
+        ? {
+            text: "Payment Successful — Waiting for Admin Approval",
+            hint: "We received your payment. Premium activates as soon as an admin approves it — no further action is needed.",
+            className: "border-[#EAB308]/40 bg-[#EAB308]/5",
+            textClass: "text-[#A16207]",
+            icon: <Clock className="mt-0.5 size-5 shrink-0" aria-hidden="true" />,
+          }
+        : sub.approvalStatus === "approved" && activePremium
+          ? {
+              text: "Premium Subscription Active",
+              hint: renewsAt
+                ? `Your plan renews on ${renewsAt}.`
+                : "Unlimited listings and Premium features are unlocked.",
+              className: "border-success/40 bg-success/5",
+              textClass: "text-success",
+              icon: <BadgeCheck className="mt-0.5 size-5 shrink-0" aria-hidden="true" />,
+            }
+          : null;
+
   return (
     <>
       <DashboardPageHeader
@@ -192,6 +228,25 @@ function SubscriptionContent() {
       />
 
       <div className="space-y-6">
+        {/* ------------------------ Approval headline ------------------------ */}
+        {approvalBanner ? (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, ease: "easeOut" }}
+            role="status"
+            className={`flex items-start gap-3 rounded-2xl border px-5 py-4 ${approvalBanner.className}`}
+          >
+            <span className={approvalBanner.textClass} aria-hidden="true">
+              {approvalBanner.icon}
+            </span>
+            <div className="min-w-0">
+              <p className={`text-sm font-extrabold ${approvalBanner.textClass}`}>{approvalBanner.text}</p>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">{approvalBanner.hint}</p>
+            </div>
+          </motion.div>
+        ) : null}
+
         {/* --------------------------- Current plan --------------------------- */}
         <motion.section
           initial={{ opacity: 0, y: 10 }}
@@ -235,6 +290,34 @@ function SubscriptionContent() {
                 : sub.maxActiveMenuItems !== null
                   ? `Up to ${sub.maxActiveMenuItems}`
                   : "—"}
+            </InfoCell>
+          </div>
+
+          {/* Payment / approval / subscription status — straight from the backend */}
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <InfoCell label="Payment Status">
+              <span className="flex flex-wrap items-center gap-2">
+                {sub.paymentStatus ? (
+                  <StatusBadge status={sub.paymentStatus} className="capitalize" />
+                ) : (
+                  <span className="text-muted-foreground">No payment yet</span>
+                )}
+                {sub.paymentAmount !== null ? (
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {formatMoney(sub.paymentAmount, sub.paymentCurrency ?? "USD")}
+                  </span>
+                ) : null}
+              </span>
+            </InfoCell>
+            <InfoCell label="Approval Status">
+              {sub.approvalStatus ? (
+                <StatusBadge status={sub.approvalStatus} />
+              ) : (
+                <span className="text-muted-foreground">Not requested</span>
+              )}
+            </InfoCell>
+            <InfoCell label="Subscription Status">
+              <StatusBadge status={sub.status} className="capitalize" />
             </InfoCell>
           </div>
 

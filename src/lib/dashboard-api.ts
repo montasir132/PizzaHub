@@ -46,6 +46,17 @@ const BLOCK_USER = process.env.NEXT_PUBLIC_BLOCK_USER_API_URL ?? "";
 
 const GET_SUBSCRIPTION = process.env.NEXT_PUBLIC_GET_SUBSCRIPTION_API_URL ?? "";
 const GET_TRANSACTIONS = process.env.NEXT_PUBLIC_GET_TRANSACTIONS_API_URL ?? "";
+// Admin approval workflow (subscription payments). Path fallbacks keep the
+// endpoints working without extra env keys — resolve() prefixes BASE.
+const GET_SUBSCRIPTION_PAYMENTS =
+  process.env.NEXT_PUBLIC_GET_SUBSCRIPTION_PAYMENTS_API_URL ?? "getSubscriptionPayments";
+const APPROVE_SUBSCRIPTION_PAYMENT =
+  process.env.NEXT_PUBLIC_APPROVE_SUBSCRIPTION_PAYMENT_API_URL ?? "approveSubscriptionPayment";
+const REJECT_SUBSCRIPTION_PAYMENT =
+  process.env.NEXT_PUBLIC_REJECT_SUBSCRIPTION_PAYMENT_API_URL ?? "rejectSubscriptionPayment";
+const REFUND_SUBSCRIPTION_PAYMENT =
+  process.env.NEXT_PUBLIC_REFUND_SUBSCRIPTION_PAYMENT_API_URL ?? "refundSubscriptionPayment";
+const VERIFY_CHECKOUT = process.env.NEXT_PUBLIC_VERIFY_CHECKOUT_API_URL ?? "verifyCheckout";
 
 /* -------------------------------- types ---------------------------------- */
 
@@ -129,6 +140,7 @@ export interface AdminStats {
  * expired) — "cancelled"/"past_due" only ever come from the server.
  */
 export type SubscriptionStatus = "active" | "inactive" | "cancelled" | "past_due";
+export type ApprovalStatus = "pending" | "approved" | "rejected";
 
 export interface SubscriptionInfo {
   vendorId: string;
@@ -140,6 +152,39 @@ export interface SubscriptionInfo {
   startedAt: string | null;
   expiresAt: string | null;
   maxActiveMenuItems: number | null;
+  /** Latest payment record's approval decision (null before any payment). */
+  approvalStatus: ApprovalStatus | null;
+  /** Stripe payment state of that record: paid | unpaid | no_payment_required. */
+  paymentStatus: string | null;
+  refundStatus: string | null;
+  /** Stripe amount in minor units (cents) + ISO currency, null before payment. */
+  paymentAmount: number | null;
+  paymentCurrency: string | null;
+  paymentAt: string | null;
+}
+
+/** One row of the admin "Payment Approvals" list (GET /getSubscriptionPayments). */
+export interface SubscriptionPaymentRow {
+  id: string;
+  vendorId: string | null;
+  vendorName: string | null;
+  vendorEmail: string | null;
+  amountTotal: number | null;
+  currency: string | null;
+  paymentStatus: string | null;
+  approvalStatus: ApprovalStatus;
+  subscriptionPlan: string;
+  stripeSessionId: string | null;
+  stripeSubscriptionId: string | null;
+  createdAt: string | null;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  refundStatus: string | null;
+  refundId: string | null;
+  refundAmount: number | null;
+  refundedAt: string | null;
+  subscriptionCancelStatus: string | null;
+  rejectReason: string | null;
 }
 
 export interface TransactionRow {
@@ -482,6 +527,11 @@ export async function fetchSubscription(vendorId: string): Promise<SubscriptionI
         ? "active"
         : "inactive"
       : "inactive";
+  const approvalStatusRaw = str(d.approvalStatus).toLowerCase();
+  const approvalStatus: ApprovalStatus | null =
+    approvalStatusRaw === "pending" || approvalStatusRaw === "approved" || approvalStatusRaw === "rejected"
+      ? approvalStatusRaw
+      : null;
   return {
     vendorId: str(d.vendorId ?? vendorId),
     vendorName: str(d.vendorName),
@@ -491,10 +541,92 @@ export async function fetchSubscription(vendorId: string): Promise<SubscriptionI
     startedAt: strOrNull(d.startedAt ?? d.startDate),
     expiresAt,
     maxActiveMenuItems: d.maxActiveMenuItems === null || d.maxActiveMenuItems === undefined ? null : num(d.maxActiveMenuItems),
+    approvalStatus,
+    paymentStatus: strOrNull(d.paymentStatus),
+    refundStatus: strOrNull(d.refundStatus),
+    paymentAmount: d.paymentAmount === null || d.paymentAmount === undefined ? null : num(d.paymentAmount),
+    paymentCurrency: strOrNull(d.paymentCurrency),
+    paymentAt: strOrNull(d.paymentAt),
   };
 }
 
 export async function fetchTransactions(): Promise<TransactionRow[]> {
   const j = obj(await authedRequest(resolve(GET_TRANSACTIONS)));
   return Array.isArray(j.data) ? j.data.map(normalizeTransaction) : [];
+}
+
+/* --------------------- admin subscription payments ----------------------- */
+
+function normalizeSubscriptionPayment(raw: unknown): SubscriptionPaymentRow {
+  const r = obj(raw);
+  const approvalRaw = str(r.approvalStatus).toLowerCase();
+  return {
+    id: str(r._id ?? r.id),
+    vendorId: strOrNull(r.vendorId),
+    vendorName: strOrNull(r.vendorName),
+    vendorEmail: strOrNull(r.vendorEmail ?? r.customerEmail),
+    amountTotal: r.amountTotal === null || r.amountTotal === undefined ? null : num(r.amountTotal),
+    currency: strOrNull(r.currency),
+    paymentStatus: strOrNull(r.paymentStatus),
+    approvalStatus:
+      approvalRaw === "approved" || approvalRaw === "rejected" ? approvalRaw : "pending",
+    subscriptionPlan: str(r.subscriptionPlan) || "premium",
+    stripeSessionId: strOrNull(r.stripeSessionId),
+    stripeSubscriptionId: strOrNull(r.stripeSubscriptionId),
+    createdAt: strOrNull(r.createdAt),
+    approvedAt: strOrNull(r.approvedAt),
+    rejectedAt: strOrNull(r.rejectedAt),
+    refundStatus: strOrNull(r.refundStatus),
+    refundId: strOrNull(r.refundId),
+    refundAmount: r.refundAmount === null || r.refundAmount === undefined ? null : num(r.refundAmount),
+    refundedAt: strOrNull(r.refundedAt),
+    subscriptionCancelStatus: strOrNull(r.subscriptionCancelStatus),
+    rejectReason: strOrNull(r.rejectReason),
+  };
+}
+
+/** Admin list of subscription payment records (real data only — never invented). */
+export async function fetchSubscriptionPayments(
+  approvalStatus?: ApprovalStatus | ""
+): Promise<SubscriptionPaymentRow[]> {
+  const j = obj(
+    await authedRequest(`${resolve(GET_SUBSCRIPTION_PAYMENTS)}${qs({ approvalStatus: approvalStatus ?? "" })}`)
+  );
+  return Array.isArray(j.data) ? j.data.map(normalizeSubscriptionPayment) : [];
+}
+
+/** Admin approves a pending payment → the backend activates premium. */
+export async function approveSubscriptionPayment(transactionId: string): Promise<void> {
+  await authedRequest(
+    resolve(APPROVE_SUBSCRIPTION_PAYMENT),
+    jsonInit("POST", { transactionId })
+  );
+}
+
+/**
+ * Admin rejects a pending payment → the backend cancels the Stripe
+ * subscription and revokes premium immediately.
+ */
+export async function rejectSubscriptionPayment(transactionId: string, reason?: string): Promise<void> {
+  await authedRequest(
+    resolve(REJECT_SUBSCRIPTION_PAYMENT),
+    jsonInit("POST", { transactionId, ...(reason ? { reason } : {}) })
+  );
+}
+
+/** Admin issues a full Stripe refund (separate from the approval decision). */
+export async function refundSubscriptionPayment(transactionId: string): Promise<void> {
+  await authedRequest(
+    resolve(REFUND_SUBSCRIPTION_PAYMENT),
+    jsonInit("POST", { transactionId })
+  );
+}
+
+/**
+ * Asks the backend to verify a completed Checkout session and record the
+ * payment as pending admin approval. Idempotent server-side — safe to call
+ * even when the Stripe webhook already recorded the same session.
+ */
+export async function verifyCheckout(sessionId: string): Promise<void> {
+  await authedRequest(resolve(VERIFY_CHECKOUT), jsonInit("POST", { session_id: sessionId }));
 }

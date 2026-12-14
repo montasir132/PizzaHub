@@ -17,6 +17,9 @@ const META: Record<string, { label: string; className: string }> = {
   blocked: { label: "Blocked", className: "border-danger/40 bg-danger/10 text-danger" },
   premium: { label: "Premium", className: "border-secondary/40 bg-secondary/10 text-secondary" },
   free: { label: "Free", className: "border-border bg-muted text-muted-foreground" },
+  paid: { label: "Paid", className: "border-success/40 bg-success/10 text-success" },
+  refunded: { label: "Refunded", className: "border-[#EAB308]/50 bg-[#EAB308]/10 text-[#A16207]" },
+  failed: { label: "Failed", className: "border-danger/40 bg-danger/10 text-danger" },
 };
 
 interface StatusBadgeProps {
