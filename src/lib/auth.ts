@@ -1,15 +1,18 @@
 import { betterAuth } from "better-auth";
-import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
+import { getDatabase, getMongoClient, withConnectionGate } from "@/lib/mongodb";
 
-const client = new MongoClient(process.env.MONGODB_URI as string);
-const db = client.db("PizzaHub");
+// One shared MongoClient per runtime (see @/lib/mongodb): never closed, reused
+// across requests, and reconnected instead of reused if it was ever closed.
+// The adapter factory's result is gated so every Better Auth database
+// operation awaits a healthy connection first — a failed connect can no
+// longer poison later requests with MongoTopologyClosedError.
+const mongoAdapterFactory = mongodbAdapter(getDatabase(), { client: getMongoClient() });
 
 export const auth = betterAuth({
-    database: mongodbAdapter(db, {
-        client,
-    }),
+    database: (options: Parameters<typeof mongoAdapterFactory>[0]) =>
+        withConnectionGate(mongoAdapterFactory(options)),
     user: {
         additionalFields: {
             role: {
